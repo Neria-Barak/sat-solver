@@ -29,6 +29,7 @@ import time
 import csv
 import sys
 from typing import Optional, Tuple, Dict
+from search import *
 
 # -----------------------
 # DIMACS parser
@@ -62,7 +63,7 @@ def parse_dimacs(path: str):
 # -----------------------
 # Worker process that calls the solver
 # -----------------------
-def _worker(cnf, solver_name: str, out_q: mp.Queue):
+def _worker(cnf, out_q: mp.Queue):
     """
     Worker runs inside a separate process so it can be killed on timeout.
     Puts a tuple (result_str, elapsed_seconds, note) into out_q.
@@ -70,30 +71,11 @@ def _worker(cnf, solver_name: str, out_q: mp.Queue):
     """
     import importlib
     import time as _time
-    try:
-        solver_mod = importlib.import_module(solver_name)
-    except Exception as e:
-        out_q.put(("error", 0.0, f"import-error: {e}"))
-        return
-
-    # find solve function
-    solve_fn = getattr(solver_mod, "solve", None)
-    if solve_fn is None:
-        # also support older style name used earlier
-        solve_fn = getattr(solver_mod, "solve_backtracking", None)
-
-    if solve_fn is None:
-        out_q.put(("error", 0.0, "no 'solve' function in solver module"))
-        return
 
     start = _time.perf_counter()
     try:
-        # Try calling solve(cnf)
-        try:
-            res = solve_fn(cnf)
-        except TypeError:
-            # maybe signature is solve(cnf, start_index)
-            res = solve_fn(cnf, 1)
+        solve = Search(cnf)
+        res = solve.solve()
     except Exception as e:
         elapsed = _time.perf_counter() - start
         out_q.put(("error", elapsed, f"runtime-error: {e}"))
@@ -110,9 +92,9 @@ def _worker(cnf, solver_name: str, out_q: mp.Queue):
 # -----------------------
 # Run one CNF with timeout
 # -----------------------
-def run_one(cnf, solver_name: str, timeout_seconds: float = 10.0) -> Tuple[str, Optional[float], Optional[str]]:
+def run_one(cnf, timeout_seconds: float = 10.0) -> Tuple[str, Optional[float], Optional[str]]:
     q = mp.Queue()
-    p = mp.Process(target=_worker, args=(cnf, solver_name, q))
+    p = mp.Process(target=_worker, args=(cnf, q))
     p.start()
     p.join(timeout_seconds)
     if p.is_alive():
@@ -209,7 +191,6 @@ def find_expected(path: str, gold_map: Dict[str,str]) -> str:
 def main():
     parser = argparse.ArgumentParser(description="Run SAT solver on benchmarks and compare to ground truth.")
     parser.add_argument("--benchmarks", "-b", default="benchmarks/formulas", help="folder with .cnf files")
-    parser.add_argument("--solver", "-s", default="cdcl", help="solver module name to import (must expose solve(cnf) or solve_backtracking)")
     parser.add_argument("--timeout", "-t", type=float, default=10.0, help="timeout seconds per instance")
     parser.add_argument("--gold", "-g", default="benchmarks/correct_results.csv", help="optional ground-truth CSV (filename,expected) where expected is sat/unsat")
     parser.add_argument("--out", "-o", default="benchmarks/results_checked.csv", help="output CSV file")
@@ -245,7 +226,7 @@ def main():
                 writer.writerow([fp, "error", "N/A", f"parse-error: {e}", "unknown", "unknown"])
                 continue
 
-            result, elapsed, note = run_one(cnf, args.solver, timeout_seconds=args.timeout)
+            result, elapsed, note = run_one(cnf, timeout_seconds=args.timeout)
             time_str = f"{elapsed:.6f}" if elapsed is not None else "N/A"
 
             expected = find_expected(fp, gold_map)  # sat/unsat/unknown
