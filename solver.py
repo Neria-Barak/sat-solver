@@ -1,6 +1,6 @@
 from formula import *
 
-class Search():
+class Solver():
     def __init__(self, cnf):
         self.cnf = CNF(cnf)
         self.assignment = {}
@@ -8,6 +8,13 @@ class Search():
         self.antecedent = {}
         self.decision_level = 0
         self.decided_at = {}
+        self.nodes = 0
+
+    def preprocess(self):
+        self.cnf.remove_tautologies()
+        self.cnf.blocked_clause_elimination()
+        self.cnf.subsumption()
+        pass
 
     def unit_propagate_and_conflict(self):
         changed = True
@@ -61,13 +68,14 @@ class Search():
                 break
             var = abs(self.trail[-1])
 
-
     def solve(self):
+        self.preprocess()
+
         while True:
             conflict = self.unit_propagate_and_conflict()
             if conflict:
                 if self.decision_level == 0:
-                    return False
+                    return False, self.nodes
                 
                 self.analyze(conflict)
 
@@ -77,9 +85,11 @@ class Search():
                 continue
 
             if self.cnf.eval(self.assignment):
-                return self.assignment.copy()
+                return self.assignment.copy(), self.nodes
             
             self.decision_level += 1
+
+            self.nodes += 1
             
             next_var = next(v+1 for v in range(self.cnf.max_var) if v+1 not in self.assignment)
             self.assignment[next_var] = True
@@ -158,8 +168,8 @@ if __name__ == '__main__':
 
     for cnf in cnfs:
         print("CNF:", cnf)
-        search = Search(cnf)
-        sat = search.solve()
+        solver = Solver(cnf)
+        sat = solver.solve()
         print(sat)
         # if sat: 
         #     print(assignment)
