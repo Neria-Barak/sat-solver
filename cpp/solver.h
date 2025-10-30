@@ -52,6 +52,13 @@ public:
 
     friend class Clause;
 
+    Solver() : clause_inc(1), clause_decay(1), var_inc(1), var_decay(1), order(assignment, activity) { }
+
+    ~Solver(void) {
+        for (int i = 0; i < learnts.size(); i++) learnts[i]->remove(*this);
+        for (int i = 0; i < constraints.size(); i++) constraints[i]->remove(*this); 
+    }
+
     inline int numVars() { return assignment.size(); }
     inline int numAssigned() { return trail.size(); }
     inline int numConstraints() { return constraints.size(); }
@@ -59,6 +66,13 @@ public:
     inline lbool value(Var x) { return assignment[x]; }
     inline lbool value(Lit x) { return sign(x) ? ~assignment[index(x)] : assignment[index(x)]; } 
     inline int decisionLevel() { return trail_lim.size(); }
+
+    bool addClause(const Vec<Lit>& ps) {  
+        Clause* c; 
+        bool ok = Clause::clause_new(*this, ps, false, c); 
+        if (c != NULL) constraints.push(c);
+        return ok;
+    }
 
     Var newVar() {
         int index = numVars();
@@ -168,6 +182,8 @@ public:
     lbool search(int nof_conflicts, int nof_learnt, const SearchParams& params);
 
     bool solve(Vec<Lit>& assumptions);
+
+    bool solve() { Vec<Lit> tmp; return solve(tmp); }
 
     void varBumpActivity(Lit l) {
         if (var_decay < 0) return;
